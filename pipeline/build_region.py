@@ -37,6 +37,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import classify as C
 import geometry as G
+import loading_gauge as LG
 import night
 import routes
 import stations
@@ -108,6 +109,11 @@ def low_zoom_key(p):
     return C.render_key(p), C.is_service(p)
 
 
+def loading_gauge_of(p):
+    # Not in classify: graph.py imports it, and its cache key would hash the table.
+    return LG.code(C._get(p, "loading_gauge"))
+
+
 def feature(coords, props_rec):
     return {"type": "Feature",
             "properties": props_rec,
@@ -123,6 +129,7 @@ def seg_attrs(ch, cos_lat, id2props):
     K = 111320.0
     a = {"speed_raw": [], "band": [], "tunnel": [], "bridge": [],
          "protection": [], "radio": [], "traffic": [], "colour": [], "routes": [],
+         "loading_gauge": [],
          "length": []}
     for i in range(len(coords) - 1):
         # The segment's way is the one its end vertex came from: a way joining
@@ -138,11 +145,23 @@ def seg_attrs(ch, cos_lat, id2props):
         a["radio"].append(C.radio_of(p))
         a["traffic"].append(C.traffic_mode_of(p))
         a["colour"].append(C.colour_of(p))
+        a["loading_gauge"].append(loading_gauge_of(p))
         a["routes"].append(p.get(C.ROUTE_SET, frozenset()))
         dx = (coords[i + 1][0] - coords[i][0]) * K * cos_lat
         dy = (coords[i + 1][1] - coords[i][1]) * K
         a["length"].append((dx * dx + dy * dy) ** 0.5)
     return a
+
+
+def gauge_runs(raw, lod):
+    """Per-segment loading gauge of a chain at one zoom: each run of `lod`
+    takes its value narrowed by the `raw` values LOD merged into it, since a
+    tight stretch too short to draw still stops a train. A run LOD left
+    untagged stays so."""
+    out = []
+    for v, i0, i1 in G.spans_of(lod):
+        out += [v and LG.narrowed(v, raw[i0:i1 + 1])] * (i1 - i0 + 1)
+    return out
 
 
 def segment_chain(ch, z, mean_lat):
@@ -169,6 +188,9 @@ def segment_chain(ch, z, mean_lat):
     rad = G.attribute_lod(a["radio"], ln, ml)
     traf = G.attribute_lod(a["traffic"], ln, ml)
     col = G.attribute_lod(a["colour"], ln, ml)
+    lg = a["loading_gauge"]
+    if any(lg):
+        lg = gauge_runs(lg, G.attribute_lod(lg, ln, ml))
     # No LOD: a dissolved run's ways would stay in its neighbour's src, and a
     # route over just that run would light up the whole neighbour.
     rts = a["routes"]
@@ -195,15 +217,16 @@ def segment_chain(ch, z, mean_lat):
             "coords": c, "src": s, "props": ch["props"], "maxspeed": ms, "fine": fine,
             "tunnel": tun[lo], "bridge": brg[lo], "protection": prot[lo],
             "radio": rad[lo], "traffic_mode": traf[lo], "colour": col[lo], "band": band[lo],
+            "loading_gauge": lg[lo],
             "key": (ch["key"], tun[lo], brg[lo],
                     prot[lo] and prot[lo][0], rad[lo], traf[lo], col[lo]),
         })
 
     lo = 0
     for i in range(1, n_seg):
-        if (band[i], tun[i], brg[i], prot[i], rad[i], traf[i], col[i], rts[i]) != \
+        if (band[i], tun[i], brg[i], prot[i], rad[i], traf[i], col[i], lg[i], rts[i]) != \
            (band[i - 1], tun[i - 1], brg[i - 1], prot[i - 1], rad[i - 1], traf[i - 1],
-            col[i - 1], rts[i - 1]):
+            col[i - 1], lg[i - 1], rts[i - 1]):
             cut(lo, i - 1)
             lo = i
     cut(lo, n_seg - 1)
@@ -236,6 +259,9 @@ def emit_zoom(polys, z, mean_lat, is_chain):
         for group in by_key.values():
             simp.extend(G.collapse(group, dist, cos_ref))
 
+    gauge_of = {}
+    if any(p.get("absorbed") for p in simp):
+        gauge_of = {s: p.get("loading_gauge") for p in parts for s in set(p["src"])}
     feats = []
     for p in simp:
         if len(p["coords"]) < 2:
@@ -245,6 +271,7 @@ def emit_zoom(polys, z, mean_lat, is_chain):
         agg = dict(tunnel=p.get("tunnel", False), bridge=p.get("bridge", False),
                    protection=p.get("protection"), radio=p.get("radio"),
                    traffic_mode=p.get("traffic_mode"), colour=p.get("colour"),
+                   loading_gauge=LG.shared(p.get("loading_gauge"), (gauge_of.get(s) for s in absorbed)),
                    absorbed=absorbed)
         if is_chain:
             rep = spans[0][0] if spans else None
@@ -257,6 +284,20 @@ def emit_zoom(polys, z, mean_lat, is_chain):
                                osm_id=p["src"][0] if p["src"] else None, **agg)
         feats.append(feature(p["coords"], rec))
     return feats
+
+
+def raw_poly(w):
+    """A way as emit_zoom takes it from z12 up, carrying its own attributes."""
+    p = w["props"]
+    return {"coords": w["coords"], "src": [w["id"]] * len(w["coords"]),
+            "fine": G.fine_index(w["coords"]),
+            "props": p, "key": C.render_key(p),
+            "maxspeed": C.speed_of(p),
+            "tunnel": C.is_tunnel(p), "bridge": C.is_bridge(p),
+            "protection": C.protection_of(p),
+            "radio": C.radio_of(p), "traffic_mode": C.traffic_mode_of(p),
+            "colour": C.colour_of(p),
+            "loading_gauge": loading_gauge_of(p)}
 
 
 def tippecanoe(geojson, out, z, max_zoom=None, layer="rail"):
@@ -357,16 +398,7 @@ def main():
         ch["seg_attrs"] = seg_attrs(ch, cos_lat, id2props)
         ch["fine"] = G.fine_index(ch["coords"])
 
-    raw = []
-    for w in ways:
-        raw.append({"coords": w["coords"], "src": [w["id"]] * len(w["coords"]),
-                    "fine": G.fine_index(w["coords"]),
-                    "props": w["props"], "key": C.render_key(w["props"]),
-                    "maxspeed": C.speed_of(w["props"]),
-                    "tunnel": C.is_tunnel(w["props"]), "bridge": C.is_bridge(w["props"]),
-                    "protection": C.protection_of(w["props"]),
-                    "radio": C.radio_of(w["props"]), "traffic_mode": C.traffic_mode_of(w["props"]),
-                    "colour": C.colour_of(w["props"])})
+    raw = [raw_poly(w) for w in ways]
 
     if not ways:
         # Some regions have no railways at all (Andorra, Malta, Iceland, ...).
