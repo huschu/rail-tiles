@@ -332,10 +332,11 @@ def is_bridge(p):
 
 def render_key(p):
     """Chains merge on the dimensions that must stay exact to draw one truthful
-    colour AND that run in long stretches. Train protection, radio and traffic
-    mode are deliberately excluded: keying on them would fragment low-zoom chains
-    and defeat parallel collapse, so they ride as per-chain aggregates instead
-    (dominant value over the members), exact on raw ways from z12 up."""
+    colour AND that run in long stretches. Train protection, radio, traffic
+    mode and loading gauge are deliberately excluded: keying on them would
+    fragment low-zoom chains and defeat parallel collapse, so they ride as
+    per-chain aggregates instead (dominant value over the members, tightest
+    profile for the loading gauge), exact on raw ways from z12 up."""
     return (kind_of(p), lifecycle(p), _get(p, "usage"), elec_system(p), gauge_class(p), change_key(p))
 
 
@@ -350,10 +351,11 @@ def keep(p):
 
 def emit_props(p, maxspeed, osm_id=None, src=None, tunnel=False, bridge=False,
                protection=None, radio=None, traffic_mode=None, colour=None,
-               absorbed=None):
+               loading_gauge=None, absorbed=None):
     """The MVT attribute record. The out-of-key aggregates (maxspeed, tunnel,
-    bridge, protection, radio, traffic_mode, colour) are passed in: on a chain
-    they are aggregated over its members, on a raw way they are the way's own. The base
+    bridge, protection, radio, traffic_mode, colour, loading_gauge) are passed
+    in: on a chain they are aggregated over its members, on a raw way they are
+    the way's own. The base
     fields come from p, which is homogeneous in them (they are in the key)."""
     rec = {
         "kind": kind_of(p),
@@ -397,6 +399,8 @@ def emit_props(p, maxspeed, osm_id=None, src=None, tunnel=False, bridge=False,
         rec["radio"] = radio
     if traffic_mode:
         rec["traffic_mode"] = traffic_mode
+    if loading_gauge:
+        rec["loading_gauge"] = loading_gauge
     if protection and protection[0]:
         rec["train_protection"], rec["tp_rank"] = protection
     # Changes on a line in service; p is homogeneous in them (change_key).

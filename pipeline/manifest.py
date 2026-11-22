@@ -17,6 +17,8 @@ PMTiles header, so the client loads only the archives overlapping the viewport.
                  chunk archive (graph_join.py), when the build produced one;
                  not a map archive, so not under archives
   trackStations  {url, bytes} of the stations file the app searches by name
+  loadingGauges  the contents of loading_gauge.json, which hold the spellings
+                 of each profile and which profile fits a line cleared for which
   builds         recent dated tags, oldest->newest, that carry a per-tile change
                  list. A client soft-purge walks the tags after its last-seen one
                  and applies each <region>-<tag>.changed instead of wiping the
@@ -39,7 +41,9 @@ import os
 import struct
 import sys
 
-SCHEMA_VERSION = 4               # 4: zstd tiles
+import loading_gauge
+
+SCHEMA_VERSION = 5               # 5: loading_gauge and loadingGauges
 MIN_ZOOM = 2
 MAX_ZOOM = 16
 
@@ -109,6 +113,7 @@ def main():
         "baseUrl": args.base_url,
         "builds": builds,
         "archives": archives,
+        "loadingGauges": loading_gauge.TABLE,
     }
     if args.night_trains and os.path.exists(args.night_trains):
         fn = os.path.basename(args.night_trains)
