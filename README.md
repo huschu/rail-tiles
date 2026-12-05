@@ -253,9 +253,10 @@ blank. The region job looks for one in this order:
    release assets are never evicted. A region without railways saves a
    `<region>.norail` marker, so it can fall back to "no railways" too.
 
-A restored build warns when older code built it, since it may lack newer
-attributes. The coverage gate fails the run only when more than 5 regions have
-neither a fresh build nor a fallback. Branch runs read `main`'s cache entries
+A build carried forward from either place warns when older code built it,
+since it may lack newer attributes; a cache entry's key ends in its code hash.
+The coverage gate fails the run only when more than 5 regions have neither a
+fresh build nor a fallback. Branch runs read `main`'s cache entries
 and the store but save no tilesets or graphs to either, so test builds neither
 crowd `main`'s tilesets out of the cache nor replace its fallback.
 

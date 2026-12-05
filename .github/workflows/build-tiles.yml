@@ -178,6 +178,8 @@ jobs:
           NAME: ${{ matrix.region.name }}
           GH_TOKEN: ${{ github.token }}
           CODE: tiles=${{ steps.code.outputs.tiles }} graph=${{ steps.code.outputs.graph }}
+          TILES_CODE: ${{ steps.code.outputs.tiles }}
+          MATCHED: ${{ steps.tiles.outputs.cache-matched-key }}
         run: |
           set -uo pipefail
           NEW="work/$NAME.new.pmtiles"
@@ -215,8 +217,12 @@ jobs:
             echo "::warning::$NAME: download failed on both mirrors"
           fi
           # The Actions cache loses entries to eviction and expiry; the store does not.
+          # The cache's restore key takes the newest tileset whatever code built
+          # it, and the key ends in that code's hash.
           if [ ! -f "work/$NAME.pmtiles" ]; then
             bash scripts/region_store.sh restore "$NAME" work || true
+          elif [ "${MATCHED##*-}" != "$TILES_CODE" ]; then
+            echo "::warning::$NAME: the last good tileset is from older code (tiles=${MATCHED##*-})"
           fi
           if [ -f "work/$NAME.pmtiles" ]; then
             echo "::warning::$NAME: carrying forward last good tileset"; exit 0
@@ -236,6 +242,8 @@ jobs:
           NAME: ${{ matrix.region.name }}
           GH_TOKEN: ${{ github.token }}
           CODE: tiles=${{ steps.code.outputs.tiles }} graph=${{ steps.code.outputs.graph }}
+          GRAPH_CODE: ${{ steps.code.outputs.graph }}
+          MATCHED: ${{ steps.graph.outputs.cache-matched-key }}
         run: |
           set -uo pipefail
           NEW="work/$NAME.graph.new.jsonl.zst"
@@ -247,6 +255,8 @@ jobs:
           rm -f "$NEW"
           if [ ! -f "work/$NAME.graph.jsonl.zst" ]; then
             bash scripts/region_store.sh restore "$NAME" work "$NAME.graph.jsonl.zst" || true
+          elif [ "${MATCHED##*-}" != "$GRAPH_CODE" ]; then
+            echo "::warning::$NAME: the last good track graph is from older code (graph=${MATCHED##*-})"
           fi
           if [ -f "work/$NAME.graph.jsonl.zst" ]; then
             echo "::warning::$NAME: track graph failed; carrying forward the last good one"
