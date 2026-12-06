@@ -76,6 +76,13 @@ class Fit(unittest.TestCase):
         self.assertIs(LG.admits("GB", "G2"), False)
         self.assertIs(LG.admits("G2", "GA"), True)
 
+    def test_nsw_widths_are_its_named_outlines(self):
+        self.assertEqual({LG.code("2970"), LG.code("2.97m"), LG.code("2.97M")}, {"NSW Narrow"})
+        self.assertEqual(LG.code("3200"), "NSW Wide")
+        self.assertIs(LG.admits("NSW Wide", "NSW Medium"), True)
+        self.assertIs(LG.admits("NSW Medium", "NSW Extended Medium"), False)
+        self.assertIsNone(LG.admits("NSW Wide", "GC"))
+
     def test_families_are_not_compared(self):
         self.assertIsNone(LG.admits("GC", "EBV 1"))
         self.assertIsNone(LG.admits("EBV 4", "G1"))

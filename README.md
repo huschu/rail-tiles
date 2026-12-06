@@ -85,7 +85,9 @@ cache (see [Incremental updates](#incremental-updates)).
   that file as `loadingGauges`. Its `admits` lists the vehicle profiles that
   fit a line of each profile and `rejects` those that do not; a pair in
   neither is unknown, which holds for every pair across families. It ranks
-  G1, GA, GB, GB1, G2 and GC, and EBV 1 to EBV 4. The table compares profiles
+  G1, GA, GB, GB1, G2 and GC, EBV 1 to EBV 4, and the New South Wales outlines
+  (`2970`, `3050`, `3080` and `3200`, the widths OSM tags, are NSW Narrow,
+  Medium, Extended Medium and Wide). The table compares profiles
   only, so a client that asks whether a train can use a line must also match
   `gauge_mm` and `lifecycle`.
   Below z12 a stretch too short to draw takes the profile of the line around
