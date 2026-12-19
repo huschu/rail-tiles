@@ -62,9 +62,14 @@ for URL in "${MIRRORS[@]}"; do
 done
 [ "$ok" = 1 ] || { echo "[$NAME] ALL MIRRORS FAILED"; exit 1; }
 
-# Extract timestamp before we delete the raw.
-osmium fileinfo -e -g data.timestamp.last "$RAW" > "$OUT/$NAME.timestamp" 2>/dev/null || true
-echo "[$NAME] extract timestamp: $(cat "$OUT/$NAME.timestamp" 2>/dev/null)"
+# Extract timestamp before we delete the raw. Both outputs are written under
+# part names and moved into place last, so a fetch cut off at its step deadline
+# leaves neither a truncated extract nor a new timestamp beside the last good
+# tileset it carries forward.
+TS_PART="$OUT/$NAME.timestamp.part"
+FILT_PART="$OUT/$NAME-rail.part.osm.pbf"
+osmium fileinfo -e -g data.timestamp.last "$RAW" > "$TS_PART" 2>/dev/null || true
+echo "[$NAME] extract timestamp: $(cat "$TS_PART" 2>/dev/null)"
 
 echo "[$NAME] filtering to railway ways and route relations..."
 # Route relations carry the line colours and the route membership chains split
@@ -81,11 +86,13 @@ ROUTES="$OUT/$NAME-routes.osm.pbf"
 if nice -n 10 osmium tags-filter "$RAW" "${FILTER[@]}" -o "$WAYS" --overwrite \
    && nice -n 10 osmium tags-filter "$RAW" "r/route=train,subway,light_rail,tram,monorail,funicular,railway,tracks" \
         r/public_transport=stop_area r/route_master=train n/place=city,town,village -R -o "$ROUTES" --overwrite \
-   && osmium merge "$WAYS" "$ROUTES" -o "$FILT" --overwrite; then
+   && osmium merge "$WAYS" "$ROUTES" -o "$FILT_PART" --overwrite; then
+  mv "$FILT_PART" "$FILT"
+  mv "$TS_PART" "$OUT/$NAME.timestamp"
   echo "[$NAME] filtered -> $(du -h "$FILT" | cut -f1)"
   rm -f "$WAYS" "$ROUTES"
 else
-  echo "[$NAME] FILTER FAILED"; rm -f "$RAW" "$WAYS" "$ROUTES"; exit 1
+  echo "[$NAME] FILTER FAILED"; rm -f "$RAW" "$WAYS" "$ROUTES" "$FILT_PART" "$TS_PART"; exit 1
 fi
 rm -f "$RAW"
 echo "[$NAME] raw deleted"

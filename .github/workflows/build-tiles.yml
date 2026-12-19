@@ -155,7 +155,7 @@ jobs:
       - name: Restore filtered extract
         id: extract
         if: steps.tiles.outputs.cache-hit != 'true' || steps.graph.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             work/${{ matrix.region.name }}-rail.osm.pbf
@@ -164,12 +164,32 @@ jobs:
 
       # One download serves both builds. A failed one is not retried: a second
       # try at a large extract could run the job out of time.
+      # Geofabrik's throughput swings widely (Canada's 6 GB took 68 min on
+      # 2026-11-30 and 3 h on 2026-12-14). The deadline stops the fetch while
+      # the job has time left to carry the last good build forward; the job's
+      # own limit would fail the region instead. The rest after a fetch (filter,
+      # build, graph, saves) takes Canada about 10 min.
       - name: Fetch extract
+        id: fetch
         if: (steps.tiles.outputs.cache-hit != 'true' || steps.graph.outputs.cache-hit != 'true') && steps.extract.outputs.cache-hit != 'true'
+        timeout-minutes: 300
+        continue-on-error: true
         env:
           NAME: ${{ matrix.region.name }}
           PATHREL: ${{ matrix.region.path }}
         run: bash scripts/fetch_region.sh "$NAME" "$PATHREL" work || true
+
+      # Saved only when the fetch produced an extract. Without one, work/ can
+      # still hold the timestamp the tileset restore brought, which must not be
+      # cached as this extract for a second run the same day.
+      - name: Save filtered extract
+        if: steps.extract.outcome == 'success' && steps.extract.outputs.cache-hit != 'true' && hashFiles(format('work/{0}-rail.osm.pbf', matrix.region.name)) != ''
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            work/${{ matrix.region.name }}-rail.osm.pbf
+            work/${{ matrix.region.name }}.timestamp
+          key: ${{ steps.extract.outputs.cache-primary-key }}
 
       - name: Build or carry forward
         id: build
@@ -180,6 +200,7 @@ jobs:
           CODE: tiles=${{ steps.code.outputs.tiles }} graph=${{ steps.code.outputs.graph }}
           TILES_CODE: ${{ steps.code.outputs.tiles }}
           MATCHED: ${{ steps.tiles.outputs.cache-matched-key }}
+          FETCH: ${{ steps.fetch.outcome }}
         run: |
           set -uo pipefail
           NEW="work/$NAME.new.pmtiles"
@@ -213,6 +234,9 @@ jobs:
               echo "::warning::$NAME: build failed on fresh extract"
             fi
             rm -f "$NEW" "$NIGHT" "$STATIONS" "$BORDER"
+          elif [ "$FETCH" != success ] && [ "$FETCH" != skipped ]; then
+            # The script itself never fails the step (|| true): only the deadline does.
+            echo "::warning::$NAME: fetch ran out of time"
           else
             echo "::warning::$NAME: download failed on both mirrors"
           fi
